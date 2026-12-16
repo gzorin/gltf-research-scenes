@@ -111,7 +111,8 @@ def check_authored_keys(output, expected):
             for t, want, label in _probes(times, values, interpolation, rotation):
                 got = reference.evaluate_sampler(stored_times, stored_values, stored_interpolation, rotation, t)
                 checked += 1
-                if _distance(got, want, rotation) > TOLERANCE:
+                # Values are stored as float32, so the tolerance scales with magnitudes above 1.
+                if _distance(got, want, rotation) > TOLERANCE * max(1.0, max(abs(x) for x in want)):
                     failures += 1
                     print(f'  {name} {key} t={t} {label}: got {got}, authored {want}')
 

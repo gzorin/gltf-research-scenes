@@ -171,6 +171,99 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(sequence.pose(1, 3.9)[0], [0.0, 0.0, 0.0])
         self.assertTrue(check.check_authored_keys(output, expected))
 
+    def test_pivot_over_several_nodes_turns_them_together(self):
+        recipe = {'ops': [{'op': 'pivot', 'node': 'lamp_*', 'at': [1.0, 0.0, 0.0], 'name': 'pair'}],
+                  'shots': [{'name': 'turn', 'duration': 1, 'channels': [{
+                      'target': {'node': 'pair', 'path': 'rotation'},
+                      'keys': [[0, 'rest'], [1, {'axis': [0, 1, 0], 'degrees': 90}]]}]}]}
+        output, expected, directory = self.build(recipe)
+        self.assertTrue(check.check_rest_world(os.path.join(directory, 'scene.gltf'), output))
+        model = reference.load_model(output)
+        by_name = {n['name']: i for i, n in enumerate(model['nodes'])}
+        self.assertEqual(model['nodes'][by_name['pair']]['children'], [by_name['lamp_a'], by_name['lamp_b']])
+        self.assertEqual(model['nodes'][by_name['root']]['children'], [0, by_name['pair'], 3])
+        sequence = reference.Sequence(model, [0], False)
+        for name in ('lamp_a', 'lamp_b'):
+            moved = xform.transform_point(sequence.world(by_name[name], 1.0), [0.0, 0.0, 0.0])
+            self.assertLess(math.dist(moved, [1.0, 0.0, 1.0]), 1e-6)
+
+    def test_pivot_rejects_nodes_with_different_parents(self):
+        model = synthetic_scene()
+        model['nodes'][5]['children'].remove(2)
+        model['scenes'][0]['nodes'].append(2)
+        with self.assertRaises(AssertionError):
+            self.build({'ops': [{'op': 'pivot', 'node': 'lamp_*', 'at': [0, 0, 0]}],
+                        'shots': [{'name': 'x', 'channels': []}]}, model)
+
+    def test_scatter_lights_is_deterministic_and_rings_carry_them(self):
+        recipe = {'ops': [{'op': 'scatter_lights', 'name': 'swarm', 'count': 10, 'rings': 3, 'center': [0, 1, 0],
+                           'radius': [1, 2], 'height': [-0.5, 0.5], 'intensity': 2, 'range': 3, 'seed': 4}],
+                  'shots': [{'name': 'spin', 'duration': 2, 'channels': [{
+                      'target': {'node': 'swarm_ring_*', 'path': 'rotation'},
+                      'keys': [[0, 'rest'], [2, {'axis': [0, 1, 0], 'degrees': 90}]]}]}]}
+        output, expected, _ = self.build(recipe)
+        again, _, _ = self.build(recipe)
+        with open(output, 'rb') as a, open(again, 'rb') as b:
+            self.assertEqual(a.read(), b.read())
+        model = reference.load_model(output)
+        lights = model['extensions']['KHR_lights_punctual']['lights']
+        self.assertEqual(len(lights), 10)
+        self.assertTrue(all(light['range'] == 3 and max(light['color']) == 1.0 for light in lights))
+        rings = [i for i, n in enumerate(model['nodes']) if n['name'].startswith('swarm_ring_')]
+        self.assertEqual([len(model['nodes'][r]['children']) for r in rings], [4, 3, 3])
+        self.assertEqual(len(model['animations'][0]['channels']), 3)
+        self.assertTrue(check.check_validator(output))
+        self.assertTrue(check.check_authored_keys(output, expected))
+
+    def test_roll_turns_wheels_by_distance_over_radius(self):
+        model = synthetic_scene()
+        model['nodes'][1]['translation'] = [0.0, 0.5, 0.0]
+        recipe = {'ops': [{'op': 'pivot', 'node': ['lamp_a', 'lamp_b'], 'at': [0, 0, 0], 'name': 'car'},
+                          {'op': 'pivot', 'node': 'lamp_a', 'at': [0, 0.5, 0], 'name': 'wheel'}],
+                  'shots': [{'name': 'drive', 'duration': 3, 'channels': [
+                      {'target': {'node': 'car', 'path': 'translation'}, 'ease': 'in_out',
+                       'keys': [[0, [3, 0, 0]], [2, [0, 0, 0]]]},
+                      {'target': {'node': 'wheel', 'path': 'rotation'},
+                       'roll': {'follow': 'car', 'radius': 0.5}}]}]}
+        output, expected, _ = self.build(recipe)
+        self.assertTrue(check.check_authored_keys(output, expected))
+        model = reference.load_model(output)
+        wheel = next(i for i, n in enumerate(model['nodes']) if n['name'] == 'wheel')
+        sequence = reference.Sequence(model, [0], False)
+        for t in (0.0, 0.4, 1.0, 1.7, 2.0, 3.0):
+            x = sequence.pose(wheel - 1, t)[0][0]  # the car pivot was appended just before the wheel's
+            rotation = sequence.pose(wheel, t)[1]
+            # Moving -x on +y ground turns the wheel about +z by (3 - x) / r.
+            angle = 2.0 * math.atan2(rotation[2], rotation[3])
+            self.assertLess(abs(rotation[0]) + abs(rotation[1]), 1e-6)
+            self.assertAlmostEqual(math.remainder(angle - (3.0 - x) / 0.5, 2.0 * math.pi), 0.0, places=2)
+
+    def test_roll_needs_the_follow_channel_first(self):
+        recipe = {'ops': [{'op': 'pivot', 'node': 'lamp_a', 'at': [0, 0, 0], 'name': 'wheel'}],
+                  'shots': [{'name': 'x', 'channels': [{'target': {'node': 'wheel', 'path': 'rotation'},
+                                                        'roll': {'follow': 'lamp_b', 'radius': 1}}]}]}
+        with self.assertRaises(ValueError):
+            self.build(recipe)
+
+    def test_hidden_nodes_shown_by_a_visibility_channel(self):
+        recipe = {'ops': [{'op': 'hide', 'nodes': 'lamp_*'}],
+                  'shots': [{'name': 'show', 'duration': 2, 'channels': [{
+                      'target': {'node': 'lamp_a', 'path': 'visible'}, 'interpolation': 'STEP',
+                      'keys': [[0, True], [1, False]]}]}]}
+        output, expected, _ = self.build(recipe)
+        model = reference.load_model(output)
+        self.assertIn('KHR_node_visibility', model['extensionsUsed'])
+        accessor = model['accessors'][model['animations'][0]['samplers'][0]['output']]
+        self.assertEqual((accessor['componentType'], accessor['type']), (gltfdoc.UNSIGNED_BYTE, 'SCALAR'))
+        sequence = reference.Sequence(model, [0], False)
+        self.assertEqual([sequence.visible(1, t) for t in (0.0, 0.5, 1.0, 2.0)], [True, True, False, False])
+        self.assertFalse(sequence.visible(2, 0.5))
+        self.assertTrue(check.check_validator(output))
+        self.assertTrue(check.check_authored_keys(output, expected))
+        with self.assertRaises(AssertionError):
+            self.build({'shots': [{'name': 'x', 'channels': [{'target': {'node': 'lamp_a', 'path': 'visible'},
+                                                              'keys': [[0, True], [1, False]]}]}]})
+
     def test_same_target_twice_is_an_error(self):
         spec = {'target': {'node': 'lamp_a', 'path': 'translation'}, 'keys': [[0, [0, 0, 0]], [1, [1, 0, 0]]]}
         with self.assertRaises(ValueError):
@@ -237,6 +330,15 @@ class MoveTests(unittest.TestCase):
         self.assertAlmostEqual(moved[0][0], 1.5, places=5)
         self.assertNotEqual(moved[1], [0.0, 0.0, 0.0, 1.0])
 
+
+    def test_cut_to_a_look_at_pose(self):
+        sequence, _ = self.camera({'cut': [{'at': 0}, {'at': 1, 'eye': [4, 1, 0], 'target': [0, 1, 0]}]})
+        translation, rotation, _ = sequence.pose(3, 1.0)
+        self.assertEqual(translation, [4.0, 1.0, 0.0])
+        gaze = xform.quat_rotate(rotation, [0, 0, -1])
+        up = xform.quat_rotate(rotation, [0, 1, 0])
+        self.assertLess(max(abs(a - b) for a, b in zip(gaze, [-1, 0, 0])), 1e-6)
+        self.assertLess(max(abs(a - b) for a, b in zip(up, [0, 1, 0])), 1e-6)
 
 class SourceTests(unittest.TestCase):
     def test_mirrored_camera_matrix_decomposes_and_keeps_its_world_matrix(self):

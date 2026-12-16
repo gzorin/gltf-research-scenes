@@ -1,9 +1,11 @@
 """Recipe operations that edit the glTF model before shots are authored: select,
 pivot, unshare and add_light. Each takes the build Context and the op's dict."""
 
+import colorsys
 import copy
 import fnmatch
 import math
+import random
 
 import xform
 
@@ -121,35 +123,49 @@ def resolve_point(ctx, spec):
 
 
 def op_select(ctx, op):
-    ctx.aliases[op['as']] = resolve_nodes(ctx, op['nodes'])
+    """Aliases the nodes `nodes` selects, less any `except` selects."""
+    found = resolve_nodes(ctx, op['nodes'])
+    if 'except' in op:
+        excluded = set(resolve_nodes(ctx, op['except']))
+        found = [i for i in found if i not in excluded]
+    ctx.aliases[op['as']] = found
 
 
 def op_pivot(ctx, op):
-    """Inserts a parent at `at` for `node`, so rotating or scaling the new node turns
-    the target about that point. At rest the target's world matrix is unchanged."""
+    """Inserts one parent at `at` for the nodes `node` selects, which must share a
+    parent, so rotating or scaling the new node turns them about that point. At rest
+    their world matrices are unchanged. The point is rounded to a multiple of 2^-10,
+    so the pivot's and targets' translations are exact in float32 and a viewer
+    composes the stock world matrices bit for bit."""
     model = ctx.model
     nodes = model['nodes']
-    target = resolve_one(ctx, op['node'])
-    at = resolve_point(ctx, op['at'])
-    parent = ctx.doc.parent_of(target)
+    targets = resolve_nodes(ctx, op['node'])
+    at = [round(x * 1024.0) / 1024.0 for x in resolve_point(ctx, op['at'])]
+    parent = ctx.doc.parent_of(targets[0])
+    assert all(ctx.doc.parent_of(t) == parent for t in targets), f"pivot {op['node']!r}: the nodes have different parents"
 
     pivot_index = len(nodes)
-    nodes.append({'name': op.get('name', nodes[target].get('name', 'node') + '_pivot'),
-                  'translation': at, 'children': [target]})
+    default_name = nodes[targets[0]].get('name', 'node') + '_pivot'
+    nodes.append({'name': op.get('name', default_name), 'translation': at, 'children': list(targets)})
 
     if parent is None:
         for scene in model.get('scenes', []):
-            scene['nodes'] = [pivot_index if i == target else i for i in scene.get('nodes', [])]
+            kept = [i for i in scene.get('nodes', []) if i not in targets]
+            if len(kept) != len(scene.get('nodes', [])):
+                scene['nodes'] = kept + [pivot_index]
     else:
         children = nodes[parent]['children']
-        children[children.index(target)] = pivot_index
+        first = min(children.index(t) for t in targets)
+        children[:] = [c for c in children if c not in targets]
+        children.insert(first, pivot_index)
 
-    node = nodes[target]
-    if 'matrix' in node:
-        for i in range(3):
-            node['matrix'][12 + i] -= at[i]
-    else:
-        node['translation'] = [node.get('translation', [0.0, 0.0, 0.0])[i] - at[i] for i in range(3)]
+    for target in targets:
+        node = nodes[target]
+        if 'matrix' in node:
+            for i in range(3):
+                node['matrix'][12 + i] -= at[i]
+        else:
+            node['translation'] = [node.get('translation', [0.0, 0.0, 0.0])[i] - at[i] for i in range(3)]
 
     ctx.aliases[op.get('as', nodes[pivot_index]['name'])] = [pivot_index]
 
@@ -214,21 +230,73 @@ def op_add_light(ctx, op):
 
     model['nodes'].append(node)
     index = len(model['nodes']) - 1
-    if 'parent' in op:
-        parent = resolve_one(ctx, op['parent'])
-        model['nodes'][parent].setdefault('children', []).append(index)
-    else:
-        scene = model['scenes'][model.get('scene', 0)]
-        root = scene['nodes'][0] if len(scene['nodes']) == 1 else None
-        if root is None:
-            scene['nodes'].append(index)
-        else:
-            model['nodes'][root].setdefault('children', []).append(index)
+    _attach_to_root(ctx, [index], op.get('parent'))
 
     ctx.aliases[op.get('as', op['name'])] = [index]
 
 
-OPS = {'select': op_select, 'pivot': op_pivot, 'unshare': op_unshare, 'add_light': op_add_light}
+def op_scatter_lights(ctx, op):
+    """Appends `count` point lights on `rings` ring nodes about `center`, so rotating
+    a ring moves its lights. Ring k is `<name>_ring_<k>`; its lights sit at seeded
+    radii in `radius`, heights in `height` (relative to the centre) and angles, with
+    seeded hues at full saturation scaled to `intensity` candela."""
+    rng = random.Random(op.get('seed', 0))
+    model = ctx.model
+    name = op['name']
+    count = op['count']
+    ring_count = op['rings']
+    low_radius, high_radius = op['radius']
+    low_height, high_height = op['height']
+
+    extension = model.setdefault('extensions', {}).setdefault('KHR_lights_punctual', {'lights': []})
+    ctx.doc.use_extension('KHR_lights_punctual')
+    rings = []
+    for k in range(ring_count):
+        model['nodes'].append({'name': f'{name}_ring_{k}', 'translation': [float(x) for x in op['center']],
+                               'children': []})
+        rings.append(len(model['nodes']) - 1)
+
+    for i in range(count):
+        radius = rng.uniform(low_radius, high_radius)
+        angle = rng.uniform(0.0, 2.0 * math.pi)
+        height = rng.uniform(low_height, high_height)
+        color = list(colorsys.hsv_to_rgb(rng.random(), 1.0, 1.0))
+        light = {'name': f'{name}_{i}', 'type': 'point', 'color': color, 'intensity': op['intensity']}
+        if 'range' in op:
+            light['range'] = op['range']
+        extension['lights'].append(light)
+        model['nodes'].append({'name': f'{name}_{i}', 'translation': [radius * math.cos(angle), height,
+                                                                      radius * math.sin(angle)],
+                               'extensions': {'KHR_lights_punctual': {'light': len(extension['lights']) - 1}}})
+        model['nodes'][rings[i % ring_count]]['children'].append(len(model['nodes']) - 1)
+
+    _attach_to_root(ctx, rings, op.get('parent'))
+    ctx.aliases[op.get('as', name)] = rings
+
+
+def _attach_to_root(ctx, indices, parent_spec):
+    model = ctx.model
+    if parent_spec is not None:
+        model['nodes'][resolve_one(ctx, parent_spec)].setdefault('children', []).extend(indices)
+        return
+
+    scene = model['scenes'][model.get('scene', 0)]
+    if len(scene['nodes']) == 1:
+        model['nodes'][scene['nodes'][0]].setdefault('children', []).extend(indices)
+    else:
+        scene['nodes'].extend(indices)
+
+
+def op_hide(ctx, op):
+    """Marks nodes hidden at rest (KHR_node_visibility), so only a shot that shows
+    them makes their subtrees visible."""
+    for index in resolve_nodes(ctx, op['nodes']):
+        ctx.model['nodes'][index].setdefault('extensions', {})['KHR_node_visibility'] = {'visible': False}
+    ctx.doc.use_extension('KHR_node_visibility')
+
+
+OPS = {'select': op_select, 'hide': op_hide, 'pivot': op_pivot, 'unshare': op_unshare, 'add_light': op_add_light,
+       'scatter_lights': op_scatter_lights}
 
 
 def apply_op(ctx, op):

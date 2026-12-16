@@ -209,11 +209,29 @@ def build_camera(ctx, spec):
     return _channels_for(ctx, node, samples, 'LINEAR')
 
 
+def _look_at(eye, target):
+    """The rotation that points a camera at `eye` down -Z at `target`, +Y up."""
+    back = [eye[i] - target[i] for i in range(3)]
+    norm = math.sqrt(sum(x * x for x in back))
+    z = [x / norm for x in back]
+    x = [UP[1] * z[2] - UP[2] * z[1], UP[2] * z[0] - UP[0] * z[2], UP[0] * z[1] - UP[1] * z[0]]
+    norm = math.sqrt(sum(c * c for c in x))
+    assert norm > 1e-6, 'look_at along the vertical'
+    x = [c / norm for c in x]
+    y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]]
+    return xform.quat_from_matrix3([[x[i], y[i], z[i]] for i in range(3)])
+
+
 def _build_cut(ctx, node, rest, cuts):
     """Each cut {"at": T, "pose": {dolly, truck, pedestal, pan, tilt}} jumps to the
-    stock pose moved by those offsets (metres along the camera's axes, degrees)."""
+    stock pose moved by those offsets (metres along the camera's axes, degrees), or
+    with {"at": T, "eye": P, "target": Q} to a camera at P looking at Q (both in the
+    camera's parent space)."""
     samples = []
     for cut in cuts:
+        if 'eye' in cut:
+            samples.append((float(cut['at']), Pose(cut['eye'], _look_at(cut['eye'], cut['target']), rest.yfov)))
+            continue
         offsets = cut.get('pose', {})
         pose = rest.copy()
         pose.position = _add(pose.position, rest.axis([0.0, 0.0, -1.0]), offsets.get('dolly', 0.0))

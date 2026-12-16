@@ -1,0 +1,33 @@
+{
+  "source": "../gltf/classroom_extended.gltf",
+  "output": "../gltf/classroom_animated.gltf",
+  "ops": [
+    {"op": "scatter_lights", "name": "swarm", "count": 500, "rings": 10, "center": [0, 1.5, 0], "radius": [0.8, 3.8],
+     "height": [-1.1, 1.1], "intensity": 0.3, "range": 2.5, "seed": 1},
+    {"op": "hide", "nodes": "swarm_ring_*"}
+  ],
+  "shots": [
+    {
+      "name": "sun-sweep",
+      "duration": 10,
+      "channels": [
+        {"target": {"node": "DistantLight_0", "path": "rotation"}, "ease": "smooth", "relative": true,
+         "keys": [[0, "rest"], [3, {"axis": [0, 1, 0], "degrees": -25}], [7, {"axis": [0, 1, 0], "degrees": 25}],
+                  [10, "rest"]]}
+      ]
+    },
+    {
+      "name": "swarm",
+      "duration": 10,
+      "channels": [
+        {"target": {"node": "swarm_ring_*", "path": "visible"}, "interpolation": "STEP", "keys": [[0, true]]},
+        {"target": {"node": "swarm_ring_[02468]", "path": "rotation"},
+         "keys": [[0, "rest"], [2.5, {"axis": [0, 1, 0], "degrees": 90}], [5, {"axis": [0, 1, 0], "degrees": 180}],
+                  [7.5, {"axis": [0, 1, 0], "degrees": 270}], [10, {"axis": [0, 1, 0], "degrees": 360}]]},
+        {"target": {"node": "swarm_ring_[13579]", "path": "rotation"},
+         "keys": [[0, "rest"], [2.5, {"axis": [0, 1, 0], "degrees": -90}], [5, {"axis": [0, 1, 0], "degrees": -180}],
+                  [7.5, {"axis": [0, 1, 0], "degrees": -270}], [10, {"axis": [0, 1, 0], "degrees": -360}]]}
+      ]
+    }
+  ]
+}

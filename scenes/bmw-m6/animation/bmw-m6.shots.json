@@ -1,0 +1,26 @@
+{
+  "source": "../gltf/bmw_m6_extended.gltf",
+  "output": "../gltf/bmw_m6_animated.gltf",
+  "ops": [
+    {"op": "select", "as": "body", "nodes": "*", "except": ["105_floor", "Camera", "bmw-m6_root"]},
+    {"op": "pivot", "node": "body", "at": [0, 0, 0], "name": "car"},
+    {"op": "pivot", "node": ["25_*", "26_*", "27_*", "28_*", "33_*", "34_*", "44_*", "88_*", "90_*", "108_*"],
+     "at": {"bbox": "34_tire", "anchor": [0, 0, 0]}, "name": "wheel_front_left"},
+    {"op": "pivot", "node": ["39_*", "41_*", "42_*", "51_*", "52_*", "53_*", "54_*"],
+     "at": {"bbox": "41_tire", "anchor": [0, 0, 0]}, "name": "wheel_front_right"},
+    {"op": "pivot", "node": ["14_*", "35_*", "36_*", "55_*", "56_*", "57_*", "58_*", "89_*"],
+     "at": {"bbox": "35_tire", "anchor": [0, 0, 0]}, "name": "wheel_rear_left"},
+    {"op": "pivot", "node": ["21_*", "22_*", "23_*", "24_*", "37_*", "38_*", "40_*"],
+     "at": {"bbox": "38_tire", "anchor": [0, 0, 0]}, "name": "wheel_rear_right"}
+  ],
+  "shots": [
+    {
+      "name": "drive-by",
+      "duration": 6,
+      "channels": [
+        {"target": {"node": "car", "path": "translation"}, "keys": [[0, [16, 0, 0]], [6, [-16, 0, 0]]]},
+        {"target": {"node": "wheel_*", "path": "rotation"}, "roll": {"follow": "car", "radius": 0.68}}
+      ]
+    }
+  ]
+}

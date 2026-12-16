@@ -1,0 +1,23 @@
+{
+  "source": "../gltf/breakfast_room_extended.gltf",
+  "output": "../gltf/breakfast_room_animated.gltf",
+  "shots": [
+    {
+      "name": "cut",
+      "duration": 8,
+      "camera": [
+        {"node": "Camera", "cut": [{"at": 0}, {"at": 3, "eye": [4.3, 2.4, 0.8], "target": [-0.9, 0.9, -1.9]},
+                                    {"at": 6}]}
+      ]
+    },
+    {
+      "name": "sun-sweep",
+      "duration": 10,
+      "channels": [
+        {"target": {"node": "DistantLight_0", "path": "rotation"}, "ease": "smooth", "relative": true,
+         "keys": [[0, "rest"], [3, {"axis": [0, 1, 0], "degrees": -20}], [7, {"axis": [0, 1, 0], "degrees": 20}],
+                  [10, "rest"]]}
+      ]
+    }
+  ]
+}

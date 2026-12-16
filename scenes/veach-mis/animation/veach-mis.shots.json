@@ -1,0 +1,35 @@
+{
+  "source": "../gltf/veach_mis_extended.gltf",
+  "output": "../gltf/veach_mis_animated.gltf",
+  "shots": [
+    {
+      "name": "roughness-sweep",
+      "duration": 8,
+      "channels": [
+        {"target": {"material": "Smooth", "path": "pbrMetallicRoughness/roughnessFactor"}, "ease": "smooth",
+         "keys": [[0, "rest"], [2, 0.02], [5, 0.8], [8, "rest"]]},
+        {"target": {"material": "Glossy", "path": "pbrMetallicRoughness/roughnessFactor"}, "ease": "smooth",
+         "keys": [[0, "rest"], [2, 0.02], [5, 0.8], [8, "rest"]]},
+        {"target": {"material": "Rough", "path": "pbrMetallicRoughness/roughnessFactor"}, "ease": "smooth",
+         "keys": [[0, "rest"], [2, 0.02], [5, 0.8], [8, "rest"]]},
+        {"target": {"material": "SuperRough", "path": "pbrMetallicRoughness/roughnessFactor"}, "ease": "smooth",
+         "keys": [[0, "rest"], [2, 0.02], [5, 0.8], [8, "rest"]]}
+      ]
+    },
+    {
+      "name": "emitter-sweep",
+      "duration": 8,
+      "channels": [
+        {"target": {"material": "Null_area_light_05",
+                    "path": "extensions/KHR_materials_emissive_strength/emissiveStrength"},
+         "keys": [[0, "rest"], [1, 0.4], [2, "rest"]]},
+        {"target": {"material": "Null_area_light_06",
+                    "path": "extensions/KHR_materials_emissive_strength/emissiveStrength"},
+         "keys": [[2, "rest"], [3, 1.6], [4, "rest"]]},
+        {"target": {"material": "Null_area_light_07",
+                    "path": "extensions/KHR_materials_emissive_strength/emissiveStrength"},
+         "keys": [[4, "rest"], [5, 160], [6, "rest"]]}
+      ]
+    }
+  ]
+}

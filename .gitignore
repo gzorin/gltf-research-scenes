@@ -4,3 +4,6 @@ scenes/*/gltf/*.glb
 __pycache__/
 *.pyc
 !scenes/classroom2/gltf/classroom2.glb
+
+# Written by tools/animate_scene for a .glb source (a copy of its BIN chunk); regenerate with the tool.
+scenes/*/gltf/*_source.bin

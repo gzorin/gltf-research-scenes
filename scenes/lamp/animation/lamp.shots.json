@@ -1,0 +1,46 @@
+{
+  "source": "../gltf/lamp_extended.gltf",
+  "output": "../gltf/lamp_animated.gltf",
+  "ops": [
+    {"op": "select", "as": "head_parts",
+     "nodes": ["08_*", "09_*", "10_*", "11_*", "12_*", "13_*", "14_*", "15_*", "16_*", "17_*", "18_*", "19_*",
+               "20_*", "21_*", "49_*"]},
+    {"op": "select", "as": "upper_arm", "nodes": ["head_parts", "29_*", "30_*", "31_*", "32_*", "33_*", "34_*",
+                                                  "35_*", "46_*"]},
+    {"op": "select", "as": "lower_arm", "nodes": ["upper_arm", "22_*", "23_*", "24_*", "25_*", "26_*", "27_*",
+                                                  "28_*", "45_*", "47_*", "48_*"]},
+    {"op": "select", "as": "above_base", "nodes": ["lower_arm", "39_*", "40_*", "41_*", "42_*", "43_*", "44_*"]},
+    {"op": "pivot", "node": "above_base", "at": {"bbox": "36_BlackPlastic", "anchor": [0, 1, 0]}, "name": "swivel"},
+    {"op": "pivot", "node": "lower_arm", "at": {"bbox": "41_ShinyMetal", "anchor": [0, 0, 0]}, "name": "shoulder"},
+    {"op": "pivot", "node": "upper_arm", "at": {"bbox": "26_ShinyMetal", "anchor": [0, 0, 0]}, "name": "elbow"},
+    {"op": "pivot", "node": "head_parts", "at": {"bbox": "33_ShinyMetal", "anchor": [0, 0, 0]}, "name": "head"}
+  ],
+  "shots": [
+    {
+      "name": "articulate",
+      "duration": 10,
+      "channels": [
+        {"target": {"node": "swivel", "path": "rotation"}, "ease": "in_out",
+         "keys": [[0, "rest"], [2, {"axis": [0, 1, 0], "degrees": 35}], [8, {"axis": [0, 1, 0], "degrees": 35}],
+                  [10, "rest"]]},
+        {"target": {"node": "shoulder", "path": "rotation"}, "ease": "in_out",
+         "keys": [[2, "rest"], [3.5, {"axis": [0, 0, 1], "degrees": 6}], [8, {"axis": [0, 0, 1], "degrees": 6}],
+                  [10, "rest"]]},
+        {"target": {"node": "elbow", "path": "rotation"}, "ease": "in_out",
+         "keys": [[3.5, "rest"], [5, {"axis": [0, 0, 1], "degrees": -10}], [8, {"axis": [0, 0, 1], "degrees": -10}],
+                  [10, "rest"]]},
+        {"target": {"node": "head", "path": "rotation"}, "ease": "in_out",
+         "keys": [[5, "rest"], [6.5, {"axis": [0, 0, 1], "degrees": 20}], [8, {"axis": [0, 0, 1], "degrees": 20}],
+                  [10, "rest"]]}
+      ]
+    },
+    {
+      "name": "switch",
+      "duration": 4,
+      "channels": [
+        {"target": {"material": "Emitter_area_light_17", "path": "emissiveFactor"}, "interpolation": "STEP",
+         "keys": [[0, [0, 0, 0]], [1, "rest"]]}
+      ]
+    }
+  ]
+}

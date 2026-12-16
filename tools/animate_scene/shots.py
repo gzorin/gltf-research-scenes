@@ -37,6 +37,10 @@ class Target:
         return self.pointer is None and self.path == 'rotation'
 
     @property
+    def is_visibility(self):
+        return self.pointer is not None and self.pointer.endswith('/KHR_node_visibility/visible')
+
+    @property
     def width(self):
         return len(self.rest)
 
@@ -114,9 +118,19 @@ def _light_index(ctx, light):
 
 def resolve_targets(ctx, spec):
     model = ctx.model
+    if 'node' in spec and spec['path'] == 'visible':
+        targets = []
+        for index in ops.resolve_nodes(ctx, spec['node']):
+            visible = model['nodes'][index].get('extensions', {}).get('KHR_node_visibility', {}).get('visible', True)
+            targets.append(Target([1.0 if visible else 0.0],
+                                  pointer=f'/nodes/{index}/extensions/KHR_node_visibility/visible'))
+        ctx.doc.use_extension('KHR_node_visibility')
+        ctx.doc.use_extension('KHR_animation_pointer')
+        return targets
+
     if 'node' in spec:
         path = spec['path']
-        assert path in NODE_WIDTH, f'node path must be one of {sorted(NODE_WIDTH)}'
+        assert path in NODE_WIDTH, f"node path must be one of {sorted(NODE_WIDTH) + ['visible']}"
         targets = []
         for index in ops.resolve_nodes(ctx, spec['node']):
             ops.ensure_trs(ctx, index)
@@ -190,8 +204,68 @@ def _hermite_tangents(times, values, mode):
     return slopes, [list(s) for s in slopes]
 
 
-def channels_from_spec(ctx, spec):
-    """One Channel per target the spec resolves to (a node selector may match many)."""
+def _sample(channel, t):
+    values = channel.values
+    if channel.interpolation == 'CUBICSPLINE':
+        values = [v for i in range(len(channel.values))
+                  for v in (channel.tangents[0][i], channel.values[i], channel.tangents[1][i])]
+    return reference.evaluate_sampler(channel.times, values, channel.interpolation, channel.target.is_rotation, t)
+
+
+def _roll_channels(ctx, spec, built):
+    """Rotation channels that roll the selected nodes (wheels) without slipping as the
+    `follow` node's translation channel in the same shot moves them: each step d
+    turns them by |up x d| / radius about up x d, in the follow node's frame (its rest
+    rotation is taken as fixed). Keys fall on the follow channel's keys and a
+    `key_rate` grid, refined so no step exceeds 30 degrees; exact for a straight LINEAR
+    path, sampled for a curved or cubic one."""
+    roll = spec['roll']
+    follow = ops.resolve_one(ctx, roll['follow'])
+    found = [c for c in built if c.target.key == ('node', follow, 'translation')]
+    if not found:
+        raise ValueError(f"roll: no translation channel for {roll['follow']!r} earlier in the shot")
+    path = found[0]
+    radius = float(roll['radius'])
+    up = roll.get('up', [0.0, 1.0, 0.0])
+    to_local = xform.quat_conjugate(ctx.model['nodes'][follow].get('rotation', [0.0, 0.0, 0.0, 1.0]))
+
+    start, end = path.times[0], path.times[-1]
+    rate = roll.get('key_rate', 30)
+    grid = [start + (end - start) * i / max(1, math.ceil((end - start) * rate))
+            for i in range(max(1, math.ceil((end - start) * rate)) + 1)]
+    times = sorted({float32(t) for t in grid + path.times})
+
+    def step(a, b):
+        d = xform.quat_rotate(to_local, [b[i] - a[i] for i in range(3)])
+        axis = [up[1] * d[2] - up[2] * d[1], up[2] * d[0] - up[0] * d[2], up[0] * d[1] - up[1] * d[0]]
+        return axis, math.sqrt(sum(x * x for x in axis)) / radius
+
+    refined = [times[0]]
+    for a, b in zip(times, times[1:]):
+        _, angle = step(_sample(path, a), _sample(path, b))
+        parts = max(1, math.ceil(angle / math.radians(30.0)))
+        refined += [float32(a + (b - a) * j / parts) for j in range(1, parts)] + [b]
+
+    channels = []
+    for target in resolve_targets(ctx, spec['target']):
+        assert target.is_rotation, 'roll drives node rotations'
+        q = list(target.rest)
+        values = [q]
+        for a, b in zip(refined, refined[1:]):
+            axis, angle = step(_sample(path, a), _sample(path, b))
+            if angle > 0.0:
+                q = xform.quat_normalize(xform.quat_mul(xform.quat_from_axis_angle(axis, angle), q))
+            values.append(q)
+        channels.append(Channel(target, 'LINEAR', list(refined), _continuous(values)))
+    return channels
+
+
+def channels_from_spec(ctx, spec, built=()):
+    """One Channel per target the spec resolves to (a node selector may match many).
+    `built` holds the shot's channels so far, which a `roll` spec follows."""
+    if 'roll' in spec:
+        return _roll_channels(ctx, spec, built)
+
     keys = spec['keys']
     ease = spec.get('ease')
     interpolation = {'in_out': 'CUBICSPLINE', 'smooth': 'CUBICSPLINE'}.get(ease, spec.get('interpolation', 'LINEAR'))
@@ -201,6 +275,7 @@ def channels_from_spec(ctx, spec):
 
     channels = []
     for target in resolve_targets(ctx, spec['target']):
+        assert not target.is_visibility or interpolation == 'STEP', 'visibility channels are STEP'
         times = [float32(float(k[0])) for k in keys]
         values = [parse_value(k[1], target) for k in keys]
         if spec.get('relative'):
@@ -267,16 +342,16 @@ def build_animation(ctx, abin, name, channels, duration, accessor_cache):
         if key not in accessor_cache:
             accessor_cache[key] = abin.add_floats(channel.times, 'SCALAR', len(channel.times), with_bounds=True)
 
-        if channel.interpolation == 'CUBICSPLINE':
+        if channel.target.is_visibility:
+            output = abin.add_bytes([1 if value[0] else 0 for value in channel.values])
+        elif channel.interpolation == 'CUBICSPLINE':
             flat = []
             for i, value in enumerate(channel.values):
                 flat += channel.tangents[0][i] + value + channel.tangents[1][i]
-            count = 3 * len(channel.values)
+            output = abin.add_floats(flat, ACCESSOR_TYPE[channel.target.width], 3 * len(channel.values))
         else:
             flat = [x for value in channel.values for x in value]
-            count = len(channel.values)
-
-        output = abin.add_floats(flat, ACCESSOR_TYPE[channel.target.width], count)
+            output = abin.add_floats(flat, ACCESSOR_TYPE[channel.target.width], len(channel.values))
         samplers.append({'input': accessor_cache[key], 'output': output, 'interpolation': channel.interpolation})
 
         target = channel.target

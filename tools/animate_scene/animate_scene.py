@@ -4,7 +4,7 @@
   animate_scene.py RECIPE.shots.json [--out DIR] [--check]
 
 The recipe (JSON) names a source .gltf or .glb, ops that prepare the scene (select,
-pivot, unshare, add_light) and shots. The output is `<name>_animated.gltf`, which
+pivot, unshare, add_light, scatter_lights, hide) and shots. The output is `<name>_animated.gltf`, which
 references the source's buffers and appends one buffer, `<name>_animation.bin`, so
 the upstream files stay untouched. Each shot becomes one glTF animation; play one
 with `--animation NAME` or all in order with `--all-animations`. Stdlib only.
@@ -54,6 +54,8 @@ def build(recipe_path, out_dir=None):
     accessor_cache = {}
     expected = []
 
+    if not recipe.get('shots'):
+        raise ValueError('the recipe has no shots')
     for shot in recipe['shots']:
         if shot['name'] in names:
             raise ValueError(f"animation name {shot['name']!r} is used twice")
@@ -61,7 +63,7 @@ def build(recipe_path, out_dir=None):
 
         channels = []
         for spec in shot.get('channels', []):
-            channels += shots.channels_from_spec(ctx, spec)
+            channels += shots.channels_from_spec(ctx, spec, channels)
         for camera in shot.get('camera', []):
             channels += moves.build_camera(ctx, camera)
 

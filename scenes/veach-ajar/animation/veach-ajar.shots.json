@@ -1,0 +1,20 @@
+{
+  "source": "../gltf/veach_ajar_extended.gltf",
+  "output": "../gltf/veach_ajar_animated.gltf",
+  "ops": [
+    {"op": "pivot", "node": ["08_Door", "04_DoorHandle"], "at": {"bbox": "05_Hinge", "anchor": [0, 0, 0]},
+     "name": "08_Door_pivot"}
+  ],
+  "shots": [
+    {
+      "name": "door-swing",
+      "duration": 10,
+      "channels": [
+        {"target": {"node": "08_Door_pivot", "path": "rotation"}, "ease": "in_out",
+         "keys": [[0, "rest"], [3, {"axis": [0, 1, 0], "degrees": -65}], [5, {"axis": [0, 1, 0], "degrees": -65}],
+                  [7.5, {"axis": [0, 1, 0], "degrees": 15}], [8.5, {"axis": [0, 1, 0], "degrees": 15}],
+                  [10, "rest"]]}
+      ]
+    }
+  ]
+}

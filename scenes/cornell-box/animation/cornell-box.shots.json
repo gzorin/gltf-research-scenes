@@ -1,0 +1,64 @@
+{
+  "source": "../gltf/cornell_box_extended.gltf",
+  "output": "../gltf/cornell_box_animated.gltf",
+  "ops": [
+    {"op": "pivot", "node": "06_TallBox", "at": {"bbox": "06_TallBox", "anchor": [0, -1, 0]}, "name": "06_TallBox_pivot"}
+  ],
+  "shots": [
+    {
+      "name": "switch",
+      "duration": 4,
+      "channels": [
+        {"target": {"material": "Light", "path": "emissiveFactor"}, "interpolation": "STEP",
+         "keys": [[0, [0, 0, 0]], [1, "rest"]]},
+        {"target": {"material": "Light", "path": "extensions/KHR_materials_emissive_strength/emissiveStrength"},
+         "interpolation": "LINEAR",
+         "keys": [[0, "rest"], [2.5, "rest"], [4, 4]]}
+      ]
+    },
+    {
+      "name": "light-walk",
+      "duration": 8,
+      "channels": [
+        {"target": {"node": "07_Light", "path": "translation"}, "ease": "smooth", "relative": true,
+         "keys": [[0, [0, 0, 0]], [2, [-0.7, 0, 0.4]], [4, [0, 0, 0]], [6, [0.7, 0, -0.4]], [8, [0, 0, 0]]]}
+      ]
+    },
+    {
+      "name": "wall-paint",
+      "duration": 8,
+      "channels": [
+        {"target": {"material": "LeftWall", "path": "pbrMetallicRoughness/baseColorFactor"}, "ease": "smooth",
+         "keys": [[0, "rest"], [4, [0.05, 0.065, 0.63, 1]], [8, "rest"]]}
+      ]
+    },
+    {
+      "name": "tumble",
+      "duration": 8,
+      "channels": [
+        {"target": {"node": "06_TallBox_pivot", "path": "rotation"}, "ease": "smooth",
+         "keys": [[0, "rest"], [2, {"axis": [0, 1, 0], "degrees": 35}], [6, {"axis": [0, 1, 0], "degrees": -35}],
+                  [8, "rest"]]}
+      ]
+    },
+    {
+      "name": "dolly",
+      "duration": 8,
+      "camera": [
+        {"node": "Camera", "segments": [
+          {"kind": "dolly", "distance": 3, "duration": 4, "ease": "in_out"},
+          {"kind": "dolly", "distance": -3, "duration": 4, "ease": "in_out"}]}
+      ]
+    },
+    {
+      "name": "orbit",
+      "duration": 8,
+      "camera": [
+        {"node": "Camera", "segments": [
+          {"kind": "orbit", "center": [0, 1, 0], "degrees": 12, "duration": 2, "ease": "in_out"},
+          {"kind": "orbit", "center": [0, 1, 0], "degrees": -24, "duration": 4, "ease": "in_out"},
+          {"kind": "orbit", "center": [0, 1, 0], "degrees": 12, "duration": 2, "ease": "in_out"}]}
+      ]
+    }
+  ]
+}
